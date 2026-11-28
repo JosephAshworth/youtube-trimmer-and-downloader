@@ -1,4 +1,12 @@
+envVarGroups:
+  - name: ytdlp-shared
+    envVars:
+      # Generated once by Render and shared by both services
+      - key: YTDLP_WORKER_API_KEY
+        generateValue: true
+
 services:
+  # Downloads YouTube videos with yt-dlp
   - type: web
     name: yt-dlp-worker
     env: docker
@@ -7,7 +15,19 @@ services:
     rootDir: worker
     autoDeploy: true
     envVars:
-      - key: YTDLP_WORKER_API_KEY
-        value: "my-super-secret-fixed-key-12345"
+      - fromGroup: ytdlp-shared
       - key: YT_DLP_COOKIES_B64
+        sync: false
+
+  # The website (Next.js)
+  - type: web
+    name: youtube-trimmer
+    env: docker
+    region: oregon
+    plan: free
+    autoDeploy: true
+    envVars:
+      - fromGroup: ytdlp-shared
+      # Set to the worker's public URL, such as https://yt-dlp-worker.onrender.com
+      - key: YTDLP_WORKER_URL
         sync: false
