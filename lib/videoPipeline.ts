@@ -22,7 +22,12 @@ import { tryFastLocalExport, tryFastRangeExport } from "@/lib/rangedClip";
 import { FFMPEG_THREADS, YT_DLP_CONCURRENT_FRAGMENTS } from "@/lib/resourceLimits";
 
 export const TMP_DIR = join(process.cwd(), "tmp");
-const YT_DLP_TIMEOUT_MS = 300000;
+// An attempt is only abandoned when yt-dlp/ffmpeg go quiet. A fixed total
+// limit killed long clips that were still downloading and threw the work away.
+const YT_DLP_STALL_MS = 2 * 60 * 1000;
+const YT_DLP_MAX_ATTEMPT_MS = 2 * 60 * 60 * 1000;
+// Only the end of the output is needed for error messages.
+const YT_DLP_OUTPUT_KEEP_CHARS = 20000;
 const YT_DLP_HTTP_CHUNK_SIZE = "8M";
 const SECTION_DOWNLOAD_CONCURRENCY = 2;
 // One section covers a short clip. Longer clips are split into larger pieces so
@@ -235,10 +240,22 @@ function runYtDlpAttempt(
       return;
     }
     signal?.addEventListener("abort", onAbort, { once: true });
-    const timer = setTimeout(() => {
+    const timeOut = (reason: string) => {
       child.kill("SIGKILL");
-      reject(new Error(`yt-dlp attempt "${attemptLabel}" timed out`));
-    }, YT_DLP_TIMEOUT_MS);
+      reject(new Error(`yt-dlp attempt "${attemptLabel}" ${reason}`));
+    };
+    const maxTimer = setTimeout(() => timeOut("ran past the overall limit"), YT_DLP_MAX_ATTEMPT_MS);
+    let stallTimer = setTimeout(() => timeOut("stalled with no progress"), YT_DLP_STALL_MS);
+    const noteActivity = () => {
+      clearTimeout(stallTimer);
+      stallTimer = setTimeout(() => timeOut("stalled with no progress"), YT_DLP_STALL_MS);
+    };
+    const clearTimers = () => {
+      clearTimeout(maxTimer);
+      clearTimeout(stallTimer);
+    };
+    const keepTail = (text: string) =>
+      text.length > YT_DLP_OUTPUT_KEEP_CHARS ? text.slice(-YT_DLP_OUTPUT_KEEP_CHARS) : text;
 
     const reportSectionProgress = (text: string) => {
       if (!sectionSeconds) return;
@@ -255,7 +272,8 @@ function runYtDlpAttempt(
 
     const handleChunk = (chunk: Buffer) => {
       const text = chunk.toString();
-      stdout += text;
+      noteActivity();
+      stdout = keepTail(stdout + text);
       reportSectionProgress(text);
       const parsed = parseYtDlpPercent(text);
       if (parsed !== null) {
@@ -272,7 +290,8 @@ function runYtDlpAttempt(
     child.stdout.on("data", handleChunk);
     child.stderr.on("data", (chunk: Buffer) => {
       const text = chunk.toString();
-      stderr += text;
+      noteActivity();
+      stderr = keepTail(stderr + text);
       reportSectionProgress(text);
       const parsed = parseYtDlpPercent(text);
       if (parsed !== null) {
@@ -286,12 +305,12 @@ function runYtDlpAttempt(
       }
     });
     child.on("error", (err) => {
-      clearTimeout(timer);
+      clearTimers();
       signal?.removeEventListener("abort", onAbort);
       reject(err);
     });
     child.on("close", (code) => {
-      clearTimeout(timer);
+      clearTimers();
       signal?.removeEventListener("abort", onAbort);
       if (code === 0) {
         resolve();

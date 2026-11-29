@@ -149,13 +149,11 @@ export function logYtDlpFailure(
   error: unknown,
   context: Record<string, unknown> = {}
 ) {
-  if (context.willRetry === true) return;
-
   const message = redactSecrets(error instanceof Error ? error.message : String(error));
-  const { willRetry: _willRetry, ...details } = context;
-  console.warn("yt-dlp failed", {
+  // Retried attempts are logged too, so an abandoned attempt is visible.
+  console.warn(context.willRetry === true ? "yt-dlp attempt failed, retrying" : "yt-dlp failed", {
     location,
-    ...details,
+    ...context,
     authMode: getYtDlpAuthMode(),
     ageRestricted: isAgeRestrictedYtDlpError(message),
     error: summarizeYtDlpError(message),
