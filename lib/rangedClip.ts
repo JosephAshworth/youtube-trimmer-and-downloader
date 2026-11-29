@@ -13,10 +13,13 @@ const HEAD_BYTES = 1024 * 1024;
 // YouTube slows a connection after a short burst. Smaller pieces on fresh
 // sockets stay in that burst, and more of them run at once.
 const RANGE_CHUNK_BYTES = 4 * 1024 * 1024;
-const RANGE_CONCURRENCY = 16;
-const PARALLEL_TRACK_CONCURRENCY = 8;
+// A residential proxy answers 502 when one sticky IP gets many connections at
+// once, and its connections pause longer, so be gentler through a proxy.
+const VIA_PROXY = Boolean(getYtDlpProxy());
+const RANGE_CONCURRENCY = VIA_PROXY ? 4 : 16;
+const PARALLEL_TRACK_CONCURRENCY = VIA_PROXY ? 2 : 8;
 const CHUNK_ATTEMPTS = 3;
-const SOCKET_STALL_MS = 12000;
+const SOCKET_STALL_MS = VIA_PROXY ? 30000 : 12000;
 
 // YouTube media URLs only work from the IP that resolved them, so when yt-dlp
 // uses a proxy these requests must go through the same proxy.

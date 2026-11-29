@@ -1,7 +1,11 @@
-FROM node:20-alpine
+# yt-dlp solves YouTube's JavaScript challenges with Node, which must be 22+.
+# Without a solver YouTube throttles downloads to a few dozen KB/s.
+FROM node:22-alpine
 
 RUN apk add --no-cache python3 py3-pip ffmpeg
-RUN pip3 install --break-system-packages "yt-dlp>=2026.3.17"
+# [default] pulls in yt-dlp-ejs, the challenge solver scripts.
+RUN pip3 install --break-system-packages "yt-dlp[default]>=2026.3.17"
+RUN printf '%s\n' '--js-runtimes node' > /etc/yt-dlp.conf
 
 WORKDIR /app
 
