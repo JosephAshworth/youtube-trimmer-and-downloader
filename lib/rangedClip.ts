@@ -789,6 +789,11 @@ function formatsFromInfo(info: unknown): YtFormat[] {
 }
 
 export async function tryFastRangeExport(input: FastRangeExportInput): Promise<boolean> {
+  // Through the residential proxy every range request stopped at the same
+  // 465,904 bytes, whatever the format, so this path always failed and cost
+  // about 45 seconds of lookups. yt-dlp's own section download is not
+  // throttled now that it can solve YouTube's challenge, so go straight there.
+  if (VIA_PROXY) return false;
   const requestedSec = Math.max(0.001, (input.endMs - input.startMs) / 1000);
   const startSec = input.startMs / 1000;
   const endSec = input.endMs / 1000;
