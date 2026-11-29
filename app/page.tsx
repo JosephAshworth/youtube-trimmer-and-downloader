@@ -783,10 +783,10 @@ export default function Home() {
         <header className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
           <div>
             <h1 className="text-3xl sm:text-4xl font-bold glow-text tracking-tight">
-              YouTube Trimmer and Speed Up
+              YouTube Clip Trimmer
             </h1>
             <p className="text-gray-400 mt-1 text-sm sm:text-base">
-              Trim, preview, and download a YouTube video or a file from your computer.
+              Cut a clip from a YouTube video or your own file, optionally speed it up to 1.5×, and download it as an MP4.
             </p>
           </div>
         </header>

@@ -13,9 +13,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "YouTube Trimmer and Speed Up",
+  title: "YouTube Clip Trimmer",
   description:
-    "Trim, preview, and download any YouTube video with millisecond precision",
+    "Cut a clip from a YouTube video or your own file, optionally speed it up to 1.5x, and download it as an MP4.",
 };
 
 export default function RootLayout({
