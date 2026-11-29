@@ -207,11 +207,20 @@ function recordSectionDownload403(now = Date.now()) {
   sectionDownloadsBackoffUntil = now + SECTION_DOWNLOAD_BACKOFF_MS;
 }
 
+/** ffmpeg (used by yt-dlp for sections) reports "time=HH:MM:SS.xx" instead of a percent. */
+function parseFfmpegSeconds(output: string): number | null {
+  const all = [...output.matchAll(/time=(\d+):(\d{2}):(\d{2}(?:\.\d+)?)/g)];
+  const last = all[all.length - 1];
+  if (!last) return null;
+  return Number(last[1]) * 3600 + Number(last[2]) * 60 + Number(last[3]);
+}
+
 function runYtDlpAttempt(
   args: string[],
   attemptLabel: string,
   onProgress?: ProgressCallback,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  sectionSeconds?: number
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn("yt-dlp", args, { stdio: ["ignore", "pipe", "pipe"] });
@@ -231,9 +240,23 @@ function runYtDlpAttempt(
       reject(new Error(`yt-dlp attempt "${attemptLabel}" timed out`));
     }, YT_DLP_TIMEOUT_MS);
 
+    const reportSectionProgress = (text: string) => {
+      if (!sectionSeconds) return;
+      const seconds = parseFfmpegSeconds(text);
+      if (seconds === null) return;
+      const percent = Math.min(100, (seconds / sectionSeconds) * 100);
+      emitProgress(
+        onProgress,
+        "download",
+        2 + percent * 0.7,
+        `Downloading clip (${percent.toFixed(0)}%)`
+      );
+    };
+
     const handleChunk = (chunk: Buffer) => {
       const text = chunk.toString();
       stdout += text;
+      reportSectionProgress(text);
       const parsed = parseYtDlpPercent(text);
       if (parsed !== null) {
         const mapped = 2 + parsed * 0.7;
@@ -250,6 +273,7 @@ function runYtDlpAttempt(
     child.stderr.on("data", (chunk: Buffer) => {
       const text = chunk.toString();
       stderr += text;
+      reportSectionProgress(text);
       const parsed = parseYtDlpPercent(text);
       if (parsed !== null) {
         const mapped = 2 + parsed * 0.7;
@@ -381,6 +405,7 @@ async function downloadWithFallbacks(
         2,
         `Downloading (${attempt.label})...`
       );
+      console.log("yt-dlp attempt", { attempt: attempt.label, section: Boolean(range) });
       await runYtDlpAttempt(
         [
           ...authArgs,
@@ -409,7 +434,8 @@ async function downloadWithFallbacks(
         ],
         attempt.label,
         onProgress,
-        signal
+        signal,
+        range ? (range.endMs - range.startMs) / 1000 : undefined
       );
 
       if (existsSync(outputPath)) {

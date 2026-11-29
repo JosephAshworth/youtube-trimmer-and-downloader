@@ -213,6 +213,9 @@ function startJobRunner(jobId: string) {
   void (async () => {
     try {
       // A download of a clip that was just previewed reuses the preview file.
+      const startedAt = Date.now();
+      const clipSeconds = Math.round((job.endTime - job.startTime) / 1000);
+      console.log(`job ${jobId.slice(0, 8)} start`, { kind: job.kind, clipSeconds, speed: job.speed });
       const reused = job.kind === "download" && restorePreview(clip, job.paths.outputPath);
       if (!reused) {
         await processVideoToOutputFile(
@@ -230,6 +233,11 @@ function startJobRunner(jobId: string) {
           job.localSourcePath
         );
       }
+      console.log(`job ${jobId.slice(0, 8)} done`, {
+        kind: job.kind,
+        reusedPreview: reused,
+        seconds: Math.round((Date.now() - startedAt) / 1000),
+      });
       if (job.kind === "preview" && existsSync(job.paths.outputPath)) {
         storePreview(clip, job.paths.outputPath);
       }
