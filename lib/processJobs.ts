@@ -8,6 +8,7 @@ import {
   type ProcessProgress,
 } from "@/lib/videoPipeline";
 import { type ExportSpeed } from "@/lib/utils";
+import { redactSecrets } from "@/lib/ytDlpAuth";
 
 type JobStatus = "queued" | "processing" | "completed" | "failed";
 type JobKind = "preview" | "download";
@@ -254,7 +255,7 @@ function startJobRunner(jobId: string) {
       }
       existing.status = "failed";
       existing.completedAt = Date.now();
-      existing.error = error instanceof Error ? error.message : "Processing failed";
+      existing.error = redactSecrets(error instanceof Error ? error.message : "Processing failed");
       existing.progress = {
         stage: "finalize",
         percent: existing.progress.percent,
@@ -264,7 +265,7 @@ function startJobRunner(jobId: string) {
         jobId,
         sessionId: existing.sessionId,
         error:
-          error instanceof Error ? error.message.slice(0, 400) : String(error).slice(0, 400),
+          redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 400),
       });
       cleanupFiles(job.paths.downloadedPath, job.paths.trimmedPath, job.paths.outputPath);
       scheduleExpiry(jobId);

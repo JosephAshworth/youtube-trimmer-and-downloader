@@ -9,6 +9,7 @@ import {
   validateExportSpeed,
   validateProcessInput,
 } from "@/lib/videoPipeline";
+import { redactSecrets } from "@/lib/ytDlpAuth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -78,9 +79,10 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     cleanupFiles(processed.downloadedPath, processed.trimmedPath, processed.outputPath);
-    console.error("preview error:", error);
-    const message =
-      error instanceof Error ? error.message : "Failed to generate preview video";
+    const message = redactSecrets(
+      error instanceof Error ? error.message : "Failed to generate preview video"
+    );
+    console.error("preview error:", message);
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

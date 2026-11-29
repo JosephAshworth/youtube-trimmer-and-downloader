@@ -102,7 +102,18 @@ export function isAgeRestrictedYtDlpError(message: string): boolean {
   );
 }
 
-export function formatYtDlpAuthHint(errorMessage: string): string {
+/**
+ * yt-dlp errors echo the whole command line, which includes the proxy URL and
+ * its password. Strip credentials before a message is logged or shown.
+ */
+export function redactSecrets(message: string): string {
+  return message
+    .replace(/(--proxy\s+)\S+/g, "$1[redacted]")
+    .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/gi, "$1[redacted]@");
+}
+
+export function formatYtDlpAuthHint(rawErrorMessage: string): string {
+  const errorMessage = redactSecrets(rawErrorMessage);
   if (!isAgeRestrictedYtDlpError(errorMessage)) {
     return errorMessage;
   }
@@ -140,7 +151,7 @@ export function logYtDlpFailure(
 ) {
   if (context.willRetry === true) return;
 
-  const message = error instanceof Error ? error.message : String(error);
+  const message = redactSecrets(error instanceof Error ? error.message : String(error));
   const { willRetry: _willRetry, ...details } = context;
   console.warn("yt-dlp failed", {
     location,

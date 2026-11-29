@@ -19,10 +19,10 @@ import {
   isWorkerEnabled,
 } from "@/lib/ytDlpWorker";
 import { tryFastLocalExport, tryFastRangeExport } from "@/lib/rangedClip";
+import { FFMPEG_THREADS, YT_DLP_CONCURRENT_FRAGMENTS } from "@/lib/resourceLimits";
 
 export const TMP_DIR = join(process.cwd(), "tmp");
 const YT_DLP_TIMEOUT_MS = 300000;
-const YT_DLP_CONCURRENT_FRAGMENTS = 24;
 const YT_DLP_HTTP_CHUNK_SIZE = "8M";
 const SECTION_DOWNLOAD_CONCURRENCY = 2;
 // One section covers a short clip. Longer clips are split into larger pieces so
@@ -673,7 +673,7 @@ function speedVideo(
             "-pix_fmt",
             "yuv420p",
             "-threads",
-            "0",
+            FFMPEG_THREADS,
           ])
           .on("progress", (progress) => {
             if (typeof progress.percent !== "number") return;
@@ -821,7 +821,7 @@ function trimUploadedClip(
           "-pix_fmt",
           "yuv420p",
           "-threads",
-          "0",
+          FFMPEG_THREADS,
           "-movflags",
           "+faststart",
         ]);

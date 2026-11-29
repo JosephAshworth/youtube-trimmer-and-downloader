@@ -9,6 +9,7 @@ import {
   validateExportSpeed,
   validateProcessInput,
 } from "@/lib/videoPipeline";
+import { redactSecrets } from "@/lib/ytDlpAuth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -93,9 +94,10 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     cleanupFiles(processed.downloadedPath, processed.trimmedPath, processed.outputPath);
-    console.error("download error:", error);
-    const message =
-      error instanceof Error ? error.message : "Failed to download and trim video";
+    const message = redactSecrets(
+      error instanceof Error ? error.message : "Failed to download and trim video"
+    );
+    console.error("download error:", message);
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

@@ -6,6 +6,7 @@ import { copyFile, open, stat, unlink, type FileHandle } from "fs/promises";
 import { join } from "path";
 import { getYtDlpAuthArgs, getYtDlpProxy } from "@/lib/ytDlpAuth";
 import { type ExportSpeed } from "@/lib/utils";
+import { FFMPEG_THREADS } from "@/lib/resourceLimits";
 
 const HEAD_BYTES = 1024 * 1024;
 // YouTube slows a connection after a short burst. Smaller pieces on fresh
@@ -689,7 +690,7 @@ async function renderSpeed(
     "-pix_fmt",
     "yuv420p",
     "-threads",
-    "0"
+    FFMPEG_THREADS
   );
   if (info.hasAudio) {
     args.push("-c:a", "aac", "-b:a", "192k");
@@ -956,7 +957,7 @@ export async function tryFastLocalExport(input: {
       "-pix_fmt",
       "yuv420p",
       "-threads",
-      "0",
+      FFMPEG_THREADS,
       "-movflags",
       "+faststart",
       input.outputPath
