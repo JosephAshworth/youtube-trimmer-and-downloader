@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "YouTube Trimmer & Downloader",
+  title: "YouTube Trimmer and Speed Up",
   description:
     "Trim, preview, and download any YouTube video with millisecond precision",
 };
