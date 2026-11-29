@@ -641,6 +641,51 @@ function probeAudioInfo(filePath: string): Promise<{ hasAudio: boolean; sampleRa
   });
 }
 
+/**
+ * Speed up without re-encoding video: copy the frames and scale their
+ * timestamps so they play faster. Only audio is re-encoded (to raise pitch),
+ * which is cheap. Quality matches the source and it runs far faster than x264,
+ * which matters a lot on small hosted CPUs.
+ */
+function speedVideoLossless(
+  inputPath: string,
+  outputPath: string,
+  speed: number,
+  hasAudio: boolean,
+  sampleRate: number,
+  signal?: AbortSignal
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    let cmd = ffmpeg(inputPath)
+      .outputOptions(["-map", "0:v:0", "-c:v", "copy", "-bsf:v", `setts=pts=PTS/${speed}:dts=DTS/${speed}`]);
+    if (hasAudio) {
+      cmd = cmd
+        .outputOptions(["-map", "0:a:0", "-c:a", "aac", "-b:a", "192k"])
+        .audioFilters(
+          `asetrate=${Math.round(sampleRate * speed)},aresample=${sampleRate},asetpts=PTS-STARTPTS`
+        );
+    } else {
+      cmd = cmd.outputOptions("-an");
+    }
+    const onAbort = () => {
+      cmd.kill("SIGKILL");
+      reject(createAbortError());
+    };
+    cmd
+      .outputOptions(["-movflags", "+faststart", "-avoid_negative_ts", "make_zero"])
+      .on("end", () => {
+        signal?.removeEventListener("abort", onAbort);
+        resolve();
+      })
+      .on("error", (err) => {
+        signal?.removeEventListener("abort", onAbort);
+        reject(err);
+      })
+      .save(outputPath);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 function speedVideo(
   inputPath: string,
   outputPath: string,
@@ -649,9 +694,23 @@ function speedVideo(
   signal?: AbortSignal
 ): Promise<void> {
   if (signal?.aborted) return Promise.reject(createAbortError());
-  return probeAudioInfo(inputPath).then(({ hasAudio, sampleRate }) => {
+  return probeAudioInfo(inputPath).then(async ({ hasAudio, sampleRate }) => {
+      emitProgress(onProgress, "speed", 91, "Applying speed effect...");
+      try {
+        await speedVideoLossless(inputPath, outputPath, speed, hasAudio, sampleRate, signal);
+        if (existsSync(outputPath)) {
+          emitProgress(onProgress, "speed", 98, "Speed effect complete");
+          return;
+        }
+      } catch (error) {
+        if (signal?.aborted || isProcessingAborted(error)) throw error;
+        console.warn("Lossless speed-up failed, re-encoding instead", {
+          error: error instanceof Error ? error.message.slice(0, 200) : String(error),
+        });
+      }
+      maybeDelete(outputPath);
+
       return new Promise<void>((resolve, reject) => {
-        emitProgress(onProgress, "speed", 91, "Applying speed effect...");
         let cmd = ffmpeg(inputPath)
           .videoCodec("libx264")
           .videoFilters(`setpts=(PTS-STARTPTS)/${speed}`);
