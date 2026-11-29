@@ -4,6 +4,7 @@ import http from "http";
 import https from "https";
 import { copyFile, open, stat, unlink, type FileHandle } from "fs/promises";
 import { join } from "path";
+import { HttpsProxyAgent } from "https-proxy-agent";
 import { getYtDlpAuthArgs, getYtDlpProxy } from "@/lib/ytDlpAuth";
 import { type ExportSpeed } from "@/lib/utils";
 import { FFMPEG_THREADS } from "@/lib/resourceLimits";
@@ -17,11 +18,16 @@ const PARALLEL_TRACK_CONCURRENCY = 8;
 const CHUNK_ATTEMPTS = 3;
 const SOCKET_STALL_MS = 12000;
 
-const rangeHttpsAgent = new https.Agent({
-  keepAlive: false,
-  maxSockets: RANGE_CONCURRENCY * 2,
-  maxCachedSessions: 64,
-});
+// YouTube media URLs only work from the IP that resolved them, so when yt-dlp
+// uses a proxy these requests must go through the same proxy.
+const proxyUrl = getYtDlpProxy();
+const rangeHttpsAgent: https.Agent = proxyUrl
+  ? new HttpsProxyAgent(proxyUrl, { keepAlive: false, maxSockets: RANGE_CONCURRENCY * 2 })
+  : new https.Agent({
+      keepAlive: false,
+      maxSockets: RANGE_CONCURRENCY * 2,
+      maxCachedSessions: 64,
+    });
 const rangeHttpAgent = new http.Agent({
   keepAlive: false,
   maxSockets: RANGE_CONCURRENCY * 2,
@@ -342,6 +348,10 @@ function requestRange(
     };
     const parsed = new URL(url);
     const secure = parsed.protocol === "https:";
+    if (!secure && proxyUrl) {
+      finish(new Error("Plain HTTP media URL cannot use the proxy"));
+      return;
+    }
     const req = (secure ? https : http).request(
       {
         protocol: parsed.protocol,
@@ -655,6 +665,53 @@ async function tightenCopy(
   return durationCoversRequest(tightened.duration, durationSec, COPY_DURATION_SLACK_SEC);
 }
 
+/**
+ * 1.5x without re-encoding video: cut at keyframes like the 1x path, then
+ * scale the video timestamps and re-encode only the audio. Quality matches
+ * the source and it is far cheaper than x264 on small CPUs.
+ */
+async function retimeCopy(
+  inputPath: string,
+  cutPath: string,
+  outputPath: string,
+  offsetSec: number,
+  durationSec: number,
+  speed: number,
+  signal?: AbortSignal
+): Promise<boolean> {
+  const cutOk = await tightenCopy(inputPath, cutPath, offsetSec, durationSec, signal);
+  if (!cutOk || !existsSync(cutPath)) return false;
+  const info = await probeMediaFile(cutPath);
+  const args = [
+    "-y",
+    "-i",
+    cutPath,
+    "-map",
+    "0:v:0",
+    "-c:v",
+    "copy",
+    "-bsf:v",
+    `setts=pts=PTS/${speed}:dts=DTS/${speed}`,
+  ];
+  if (info.hasAudio) {
+    args.push(
+      "-map",
+      "0:a:0",
+      "-af",
+      `asetrate=${Math.round(info.sampleRate * speed)},aresample=${info.sampleRate},asetpts=PTS-STARTPTS`,
+      "-c:a",
+      "aac",
+      "-b:a",
+      "192k"
+    );
+  } else {
+    args.push("-an");
+  }
+  args.push("-movflags", "+faststart", "-avoid_negative_ts", "make_zero", outputPath);
+  await runProcess("ffmpeg", args, signal);
+  return existsSync(outputPath);
+}
+
 async function renderSpeed(
   inputPath: string,
   outputPath: string,
@@ -710,9 +767,6 @@ function formatsFromInfo(info: unknown): YtFormat[] {
 }
 
 export async function tryFastRangeExport(input: FastRangeExportInput): Promise<boolean> {
-  // This path fetches media URLs directly from Node, which bypasses the proxy.
-  // The URLs are bound to the proxy's IP, so YouTube would answer 403.
-  if (getYtDlpProxy()) return false;
   const requestedSec = Math.max(0.001, (input.endMs - input.startMs) / 1000);
   const startSec = input.startMs / 1000;
   const endSec = input.endMs / 1000;
@@ -862,10 +916,27 @@ export async function tryFastRangeExport(input: FastRangeExportInput): Promise<b
       }
 
       input.onProgress?.("speed", 90, "Applying 1.5× speed...");
-      await renderSpeed(sourcePath, input.outputPath, offset, requestedSec, input.speed, input.signal);
+      const lossless = await retimeCopy(
+        sourcePath,
+        tightened,
+        input.outputPath,
+        offset,
+        requestedSec,
+        input.speed,
+        input.signal
+      ).catch((error) => {
+        if (isAbortError(error)) throw error;
+        return false;
+      });
+      if (!lossless) {
+        await unlink(input.outputPath).catch(() => undefined);
+        await renderSpeed(sourcePath, input.outputPath, offset, requestedSec, input.speed, input.signal);
+      }
       const sped = await probeMediaFile(input.outputPath);
       const expected = requestedSec / input.speed;
-      if (!durationCoversRequest(sped.duration, expected, SPEED_DURATION_SLACK_SEC) || (audioTrack && !sped.hasAudio)) {
+      // A keyframe cut runs past the selection the same way the 1x copy does.
+      const slack = lossless ? COPY_DURATION_SLACK_SEC / input.speed : SPEED_DURATION_SLACK_SEC;
+      if (!durationCoversRequest(sped.duration, expected, slack) || (audioTrack && !sped.hasAudio)) {
         await unlink(input.outputPath).catch(() => undefined);
         continue;
       }
