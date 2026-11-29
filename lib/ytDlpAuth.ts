@@ -1,8 +1,59 @@
-import { existsSync } from "fs";
+import { existsSync, mkdirSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
 
 export type YtDlpAuthMode = "cookies_file" | "browser" | "none";
 
+const B64_COOKIES_PATH = join(tmpdir(), "yt-dlp-cookies", "cookies.txt");
+let b64CookiesResolved = false;
+let b64CookiesPath: string | null = null;
+
+/**
+ * Hosted deploys pass cookies as YT_DLP_COOKIES_B64 (base64 of a Netscape
+ * cookies.txt, or the raw file pasted by mistake). Write it to disk once so
+ * yt-dlp can read it with --cookies.
+ */
+function getB64CookiesPath(): string | null {
+  if (b64CookiesResolved) return b64CookiesPath;
+  b64CookiesResolved = true;
+
+  const raw = process.env.YT_DLP_COOKIES_B64?.trim();
+  if (!raw) return null;
+
+  try {
+    const decoded =
+      raw.includes("youtube.com") && raw.includes("\t")
+        ? raw
+        : Buffer.from(raw.replace(/\s+/g, ""), "base64").toString("utf8");
+    if (!decoded.includes("youtube.com")) {
+      console.error("YT_DLP_COOKIES_B64 decoded, but the result is not a YouTube cookie file");
+      return null;
+    }
+    mkdirSync(join(tmpdir(), "yt-dlp-cookies"), { recursive: true });
+    writeFileSync(B64_COOKIES_PATH, decoded.endsWith("\n") ? decoded : `${decoded}\n`, {
+      mode: 0o600,
+    });
+    b64CookiesPath = B64_COOKIES_PATH;
+  } catch (error) {
+    console.error("Failed to decode YT_DLP_COOKIES_B64:", error);
+  }
+  return b64CookiesPath;
+}
+
+function getCookiesFilePath(): string | null {
+  const cookiesFile = process.env.YT_DLP_COOKIES_FILE?.trim();
+  if (cookiesFile && existsSync(cookiesFile)) return cookiesFile;
+  return getB64CookiesPath();
+}
+
+export function getYtDlpProxy(): string | null {
+  return process.env.YT_DLP_PROXY?.trim() || null;
+}
+
 export function getYtDlpAuthMode(): YtDlpAuthMode {
+  if (getCookiesFilePath()) {
+    return "cookies_file";
+  }
   const cookiesFile = process.env.YT_DLP_COOKIES_FILE?.trim();
   if (cookiesFile && existsSync(cookiesFile)) {
     return "cookies_file";
@@ -22,7 +73,7 @@ export function getYtDlpAuthMode(): YtDlpAuthMode {
  * changes the IP YouTube sees.
  */
 export function getYtDlpProxyArgs(): string[] {
-  const proxy = process.env.YT_DLP_PROXY?.trim();
+  const proxy = getYtDlpProxy();
   return proxy ? ["--proxy", proxy] : [];
 }
 
@@ -30,8 +81,8 @@ export function getYtDlpProxyArgs(): string[] {
 export function getYtDlpAuthArgs(): string[] {
   const proxyArgs = getYtDlpProxyArgs();
 
-  const cookiesFile = process.env.YT_DLP_COOKIES_FILE?.trim();
-  if (cookiesFile && existsSync(cookiesFile)) {
+  const cookiesFile = getCookiesFilePath();
+  if (cookiesFile) {
     return [...proxyArgs, "--cookies", cookiesFile];
   }
 

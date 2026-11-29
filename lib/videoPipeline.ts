@@ -11,6 +11,7 @@ import {
 import {
   formatYtDlpAuthHint,
   getYtDlpAuthArgs,
+  getYtDlpProxy,
   logYtDlpFailure,
 } from "@/lib/ytDlpAuth";
 import {
@@ -352,6 +353,10 @@ async function downloadWithFallbacks(
   let lastError: unknown;
 
   const authArgs = getYtDlpAuthArgs();
+  // YouTube media URLs only work from the IP that resolved them, so ffmpeg has
+  // to use the same proxy as yt-dlp when it fetches a section.
+  const proxy = getYtDlpProxy();
+  const ffmpegProxyArg = proxy ? ` -http_proxy "${proxy.replace(/"/g, "")}"` : "";
   const sectionArgs = range
     ? [
         "--download-sections",
@@ -359,7 +364,8 @@ async function downloadWithFallbacks(
         // Progressive formats make ffmpeg open the googlevideo URL itself, which
         // YouTube rejects with 403. These headers cover that path if it is used.
         "--downloader-args",
-        'ffmpeg_i:-user_agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" -referer https://www.youtube.com/',
+        'ffmpeg_i:-user_agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" -referer https://www.youtube.com/' +
+          ffmpegProxyArg,
       ]
     : [];
   const retryCount = range ? "2" : "10";

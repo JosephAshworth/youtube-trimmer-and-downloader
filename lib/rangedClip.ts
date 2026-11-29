@@ -4,7 +4,7 @@ import http from "http";
 import https from "https";
 import { copyFile, open, stat, unlink, type FileHandle } from "fs/promises";
 import { join } from "path";
-import { getYtDlpAuthArgs } from "@/lib/ytDlpAuth";
+import { getYtDlpAuthArgs, getYtDlpProxy } from "@/lib/ytDlpAuth";
 import { type ExportSpeed } from "@/lib/utils";
 
 const HEAD_BYTES = 1024 * 1024;
@@ -709,6 +709,9 @@ function formatsFromInfo(info: unknown): YtFormat[] {
 }
 
 export async function tryFastRangeExport(input: FastRangeExportInput): Promise<boolean> {
+  // This path fetches media URLs directly from Node, which bypasses the proxy.
+  // The URLs are bound to the proxy's IP, so YouTube would answer 403.
+  if (getYtDlpProxy()) return false;
   const requestedSec = Math.max(0.001, (input.endMs - input.startMs) / 1000);
   const startSec = input.startMs / 1000;
   const endSec = input.endMs / 1000;
