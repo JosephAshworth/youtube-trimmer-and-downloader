@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import FallingLogos from "./components/FallingLogos";
-import ColorPicker from "./components/ColorPicker";
 import YouTubeInput, { type VideoSourceMode } from "./components/YouTubeInput";
 import VideoPlayer from "./components/VideoPlayer";
 import LocalVideoPlayer from "./components/LocalVideoPlayer";
@@ -16,11 +15,10 @@ import { useHtmlVideoPlayer } from "./hooks/useHtmlVideoPlayer";
 import { useTimeRange } from "./hooks/useTimeRange";
 import { waitForJobProgress } from "./lib/jobProgressClient";
 import {
-  THEME_COLORS,
+  ACCENT_COLOR,
   formatTimeDisplay,
   getExportSpeedLabel,
   type ExportSpeed,
-  type ThemeColor,
 } from "@/lib/utils";
 
 interface VideoInfo {
@@ -151,7 +149,6 @@ export default function Home() {
   const [url, setUrl] = useState("");
   const [sourceMode, setSourceMode] = useState<VideoSourceMode>("youtube");
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
-  const [theme, setTheme] = useState<ThemeColor>(THEME_COLORS[3]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [videoInfo, setVideoInfo] = useState<VideoInfo | null>(null);
@@ -175,11 +172,6 @@ export default function Home() {
   const player = useYouTubePlayer();
   const htmlPlayer = useHtmlVideoPlayer();
   const timeRange = useTimeRange(videoInfo?.durationMs ?? 0);
-
-  useEffect(() => {
-    document.documentElement.style.setProperty("--accent", theme.value);
-    document.documentElement.style.setProperty("--accent-glow", theme.glow);
-  }, [theme]);
 
   useEffect(() => {
     return () => {
@@ -785,7 +777,7 @@ export default function Home() {
 
   return (
     <div className="relative min-h-screen flex flex-col">
-      <FallingLogos color={theme.value} />
+      <FallingLogos color={ACCENT_COLOR} />
 
       <div className="relative z-10 flex flex-col flex-1 max-w-5xl mx-auto w-full px-4 py-8 gap-8">
         <header className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
@@ -797,7 +789,6 @@ export default function Home() {
               Trim, preview, and download a YouTube video or a file from your computer.
             </p>
           </div>
-          <ColorPicker selected={theme} onChange={setTheme} />
         </header>
 
         <section className="glass-panel p-3">

@@ -95,14 +95,5 @@ export function range(start: number, end: number): number[] {
   return result;
 }
 
-export const THEME_COLORS = [
-  { name: "Red", value: "#ff0040", glow: "rgba(255, 0, 64, 0.6)" },
-  { name: "Orange", value: "#ff6600", glow: "rgba(255, 102, 0, 0.6)" },
-  { name: "Yellow", value: "#ffcc00", glow: "rgba(255, 204, 0, 0.6)" },
-  { name: "Green", value: "#00ff88", glow: "rgba(0, 255, 136, 0.6)" },
-  { name: "Blue", value: "#0088ff", glow: "rgba(0, 136, 255, 0.6)" },
-  { name: "Purple", value: "#aa44ff", glow: "rgba(170, 68, 255, 0.6)" },
-  { name: "Pink", value: "#ff44aa", glow: "rgba(255, 68, 170, 0.6)" },
-] as const;
-
-export type ThemeColor = (typeof THEME_COLORS)[number];
+// Matches --accent in app/globals.css
+export const ACCENT_COLOR = "#ff0040";
