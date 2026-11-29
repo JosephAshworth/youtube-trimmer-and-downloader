@@ -5,7 +5,7 @@ import https from "https";
 import { copyFile, open, stat, unlink, type FileHandle } from "fs/promises";
 import { join } from "path";
 import { HttpsProxyAgent } from "https-proxy-agent";
-import { getYtDlpAuthArgs, getYtDlpProxy } from "@/lib/ytDlpAuth";
+import { getYtDlpAuthArgs, getYtDlpProxy, redactSecrets } from "@/lib/ytDlpAuth";
 import { type ExportSpeed } from "@/lib/utils";
 import { FFMPEG_THREADS } from "@/lib/resourceLimits";
 
@@ -65,6 +65,8 @@ type YtFormat = {
   url?: string;
   vcodec?: string;
   acodec?: string;
+  ext?: string;
+  protocol?: string;
   http_headers?: Record<string, unknown>;
 };
 
@@ -521,6 +523,18 @@ type TrackPlan = {
   init: Buffer;
 };
 
+/** Why the fast path gave up, so the slow fallback can be explained from logs. */
+function logFastSkip(reason: string, detail: Record<string, unknown> = {}) {
+  const error = detail.error;
+  console.warn("fast clip path skipped", {
+    reason,
+    ...detail,
+    ...(error !== undefined
+      ? { error: redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 200) }
+      : {}),
+  });
+}
+
 async function planTrack(
   format: YtFormat,
   startSec: number,
@@ -534,10 +548,14 @@ async function planTrack(
     head = await fetchBuffer(format.url, headers, 0, HEAD_BYTES - 1, signal);
   } catch (error) {
     if (isAbortError(error)) throw error;
+    logFastSkip("head request failed", { error });
     return null;
   }
   const index = parseSidxSegments(head);
-  if (!index || index.segments.length === 0) return null;
+  if (!index || index.segments.length === 0) {
+    logFastSkip("no segment index", { container: format.ext, protocol: format.protocol });
+    return null;
+  }
   const chosen = selectCoveringSegments(index.segments, startSec, endSec);
   if (chosen.length === 0) return null;
 
@@ -609,6 +627,7 @@ async function downloadPlanned(
     return { rawPath: dest, origin: plan.origin, end: plan.end };
   } catch (error) {
     if (isAbortError(error)) throw error;
+    logFastSkip("range download failed", { error });
     if (plan.rangeStart <= 0 || !plan.includeInit) return null;
     try {
       await writePlanned(
@@ -795,6 +814,7 @@ export async function tryFastRangeExport(input: FastRangeExportInput): Promise<b
       if (input.signal?.aborted) throw createAbortError();
       input.onProgress?.("download", 4, `Resolving source (${attempt.label})...`);
       let info: unknown;
+      const resolveStarted = Date.now();
       try {
         info = await dumpJson(
           [
@@ -810,15 +830,27 @@ export async function tryFastRangeExport(input: FastRangeExportInput): Promise<b
         );
       } catch (error) {
         if (isAbortError(error)) throw error;
+        logFastSkip("resolve failed", {
+          attempt: attempt.label,
+          seconds: Math.round((Date.now() - resolveStarted) / 1000),
+          error,
+        });
         continue;
       }
+      console.log("fast clip path resolved", {
+        attempt: attempt.label,
+        seconds: Math.round((Date.now() - resolveStarted) / 1000),
+      });
 
       const formats = formatsFromInfo(info);
       const video = formats.find((format) => hasCodec(format.vcodec) && format.url);
       const separateAudio = formats.find(
         (format) => hasCodec(format.acodec) && !hasCodec(format.vcodec) && format.url
       );
-      if (!video?.url) continue;
+      if (!video?.url) {
+        logFastSkip("no video URL", { attempt: attempt.label });
+        continue;
+      }
 
       try {
       const videoPlan = await planTrack(video, startSec, endSec, input.signal);
@@ -944,6 +976,7 @@ export async function tryFastRangeExport(input: FastRangeExportInput): Promise<b
       return true;
       } catch (error) {
         if (isAbortError(error)) throw error;
+        logFastSkip("assembly failed", { attempt: attempt.label, error });
         await unlink(input.outputPath).catch(() => undefined);
         continue;
       }
