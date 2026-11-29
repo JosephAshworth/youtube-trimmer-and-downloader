@@ -9,6 +9,7 @@ import {
 } from "@/lib/videoPipeline";
 import { type ExportSpeed } from "@/lib/utils";
 import { redactSecrets } from "@/lib/ytDlpAuth";
+import { restorePreview, storePreview } from "@/lib/previewCache";
 
 type JobStatus = "queued" | "processing" | "completed" | "failed";
 type JobKind = "preview" | "download";
@@ -201,22 +202,37 @@ function startJobRunner(jobId: string) {
     };
   }
 
+  const clip = {
+    canonicalUrl: job.canonicalUrl,
+    localSourcePath: job.localSourcePath,
+    startTime: job.startTime,
+    endTime: job.endTime,
+    speed: job.speed,
+  };
+
   void (async () => {
     try {
-      await processVideoToOutputFile(
-        job.canonicalUrl,
-        job.startTime,
-        job.endTime,
-        job.paths,
-        job.speed,
-        (progress) => {
-          const existing = jobs.get(jobId);
-          if (!existing) return;
-          existing.progress = progress;
-        },
-        job.abortController.signal,
-        job.localSourcePath
-      );
+      // A download of a clip that was just previewed reuses the preview file.
+      const reused = job.kind === "download" && restorePreview(clip, job.paths.outputPath);
+      if (!reused) {
+        await processVideoToOutputFile(
+          job.canonicalUrl,
+          job.startTime,
+          job.endTime,
+          job.paths,
+          job.speed,
+          (progress) => {
+            const existing = jobs.get(jobId);
+            if (!existing) return;
+            existing.progress = progress;
+          },
+          job.abortController.signal,
+          job.localSourcePath
+        );
+      }
+      if (job.kind === "preview" && existsSync(job.paths.outputPath)) {
+        storePreview(clip, job.paths.outputPath);
+      }
       const existing = jobs.get(jobId);
       if (!existing) return;
       existing.status = "completed";
